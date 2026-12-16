@@ -37,6 +37,8 @@ export default {
 
       let sourceUrl = url;
       let { html, response } = await fetchPage(sourceUrl);
+      const landingHtml = html;
+      const landingResponse = response;
       if (url.hostname === "escape.id") {
         const official = findOfficialRiddlerPage(html, url);
         if (official) {
@@ -51,9 +53,25 @@ export default {
           ({ html, response } = await fetchPage(sourceUrl));
         }
       }
+      if (!response.ok && url.hostname === "escape.id") {
+        sourceUrl = url;
+        html = landingHtml;
+        response = landingResponse;
+      }
       if (!response.ok) return json({ error: `公演ページを取得できませんでした（HTTP ${response.status}）。` }, 502, cors);
-      const text = htmlToText(html);
-      const event = extractEvent(sourceUrl, html, text);
+      const ticketPanel = extractElementById(html, "event-pane-ticket");
+      const pageText = htmlToText(html);
+      const panelText = ticketPanel ? htmlToText(ticketPanel) : "";
+      const text = panelText ? `${panelText}\n${pageText}` : pageText;
+      let event;
+      try {
+        event = extractEvent(sourceUrl, html, text);
+      } catch (error) {
+        if (url.hostname !== "escape.id" || sourceUrl.toString() === url.toString()) throw error;
+        sourceUrl = url;
+        html = landingHtml;
+        event = extractEvent(url, html, htmlToText(html));
+      }
       if (sourceUrl.hostname === "mysterycircus.jp" || (isSpecialSitePage(sourceUrl) && /^\d+$/.test(event.productId || ""))) event.scheduleProvider = "tmc-ticket";
       event.sourceUrl = url.toString();
       if (sourceUrl.toString() !== url.toString()) event.detailsUrl = sourceUrl.toString();
@@ -69,7 +87,7 @@ export default {
 
 async function fetchPage(url) {
   const response = await fetch(url.toString(), {
-    headers: { "User-Agent": "NazoPlanner/1.0 (+event page importer)", "Accept-Language": "ja,en;q=0.8" },
+    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept-Language": "ja,en;q=0.8" },
     signal: AbortSignal.timeout(12000),
   });
   return { response, html: response.ok ? await response.text() : "" };
@@ -178,6 +196,22 @@ function htmlToText(html) {
     .split("\n").map(line => line.replace(/[\t \u3000]+/g, " ").trim()).filter(Boolean).join("\n");
 }
 
+function extractElementById(html, id) {
+  const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const opening = new RegExp(`<([a-z][a-z0-9:-]*)\\b(?=[^>]*\\bid=[\"']${escapedId}[\"'])[^>]*>`, "i").exec(html);
+  if (!opening) return "";
+  const tag = opening[1];
+  const tags = new RegExp(`<\\/?${tag}\\b[^>]*>`, "gi");
+  tags.lastIndex = opening.index + opening[0].length;
+  let depth = 1, match;
+  while ((match = tags.exec(html))) {
+    if (/^<\//.test(match[0])) depth--;
+    else if (!/\/>$/.test(match[0])) depth++;
+    if (depth === 0) return html.slice(opening.index, tags.lastIndex);
+  }
+  return html.slice(opening.index);
+}
+
 function extractEvent(url, html, text) {
   const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||"";
   const ogTitle=html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)/i)?.[1]||"";
@@ -214,7 +248,7 @@ function extractEvent(url, html, text) {
   if (durationMatch) duration = +(durationMatch[2] || durationMatch[1]);
 
   let rules=[];
-  const tmcDynamicSchedule = url.hostname === "mysterycircus.jp" || (url.hostname === "realdgame.jp" && !isShopEventPage(url));
+  const tmcDynamicSchedule = url.hostname === "escape.id" || url.hostname === "mysterycircus.jp" || (url.hostname === "realdgame.jp" && !isShopEventPage(url));
   try{rules=parseRules(scheduleSection(text,url))}catch(_){/* Some official event pages omit their session timetable. */}
   if (!rules.length && !tmcDynamicSchedule) throw new Error("曜日ごとの開始時刻を読み取れませんでした。");
 
