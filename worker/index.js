@@ -180,7 +180,11 @@ function extractEvent(url, html, text) {
   const pageTitle=html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"";
   const title = cleanTitle(htmlToText(h1))||cleanTitle(htmlToText(ogTitle))||cleanTitle(htmlToText(pageTitle));
   const isScrapPage = ["realdgame.jp", "mysterycircus.jp"].includes(url.hostname);
-  const period = text.match(/(?:公演期間|開催期間|開催日程)[\s\S]{0,180}/)?.[0] || "";
+  const periodLabels = [...text.matchAll(/(?:公演期間|開催期間|開催日程)/g)];
+  const periodLabel = isShopEventPage(url)
+    ? periodLabels[periodLabels.length - 1]
+    : periodLabels[0];
+  const period = periodLabel ? text.slice(periodLabel.index, periodLabel.index + 240) : "";
   const rangePattern = /(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?[^\n~〜～－-]{0,8}[~〜～－-]\s*(?:(20\d{2})\s*[./年]\s*)?(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/;
   const range = period.match(rangePattern) || (!isScrapPage ? text.match(rangePattern) : null);
   let from, to='';
@@ -230,7 +234,7 @@ function cleanTitle(value) {
 function scheduleSection(text, url) {
   const host = url.hostname;
   if(host === "mysterycircus.jp" || (host === "realdgame.jp" && !isShopEventPage(url)))throw new Error("公演ページに開始時刻がありません。");
-  const start = host === "tumbleweed.jp" ? text.search(/SCHEDULE|開催日程/i) : isShopEventPage(url) ? text.search(/開催期間/) : text.search(/スケジュール/);
+  const start = host === "tumbleweed.jp" ? text.search(/SCHEDULE|開催日程/i) : isShopEventPage(url) ? text.lastIndexOf("開催期間") : text.search(/スケジュール/);
   if (start < 0) throw new Error("公演スケジュール欄が見つかりませんでした。");
   const tail = text.slice(start);
   const end = host === "tumbleweed.jp" ? tail.search(/TICKET|チケット情報/i) : isShopEventPage(url) ? tail.search(/よくある質問/) : tail.search(/公演概要|アクセス/);
