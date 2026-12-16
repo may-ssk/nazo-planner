@@ -22,8 +22,17 @@ function renderCalendar(){
  $('#monthLabel').textContent=`${viewMonth.getFullYear()}年${viewMonth.getMonth()+1}月`;
  const first=new Date(viewMonth.getFullYear(),viewMonth.getMonth(),1),start=new Date(first);start.setDate(1-first.getDay());
  $('#calendarGrid').innerHTML=Array.from({length:42},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);const key=dateKey(d),inMonth=d.getMonth()===viewMonth.getMonth(),active=inMonth?db.shows.filter(s=>s.from<=key&&(!s.to||key<=s.to)):[],selected=$('#planDate').value===key;const chips=active.slice(0,2).map(s=>`<span class="calendar-chip" title="${esc(s.title)}">${esc(s.title)}</span>`).join('');const more=active.length>2?`<span class="calendar-more">+${active.length-2}件</span>`:'';return `<button type="button" class="calendar-day${inMonth?'':' outside'}${selected?' selected':''}" data-date="${key}" ${inMonth?'':'disabled'}><span class="day-number">${d.getDate()}</span>${chips}${more}</button>`}).join('');
- $('#calendarGrid').querySelectorAll('[data-date]:not([disabled])').forEach(b=>b.onclick=()=>{$('#planDate').value=b.dataset.date;renderCalendar();document.querySelector('[data-tab="plan"]').click()});
+ $('#calendarGrid').querySelectorAll('[data-date]:not([disabled])').forEach(b=>b.onclick=()=>{const date=b.dataset.date;$('#planDate').value=date;renderCalendar();showDaySheet(date)});
 }
+function showDaySheet(date){
+ const shows=db.shows.filter(s=>s.from<=date&&(!s.to||date<=s.to));
+ $('#daySheetTitle').textContent=`${date} の公演`;
+ $('#daySheetEvents').innerHTML=shows.length?shows.map(s=>{const times=(s.sessions||[]).filter(x=>x.date===date).map(x=>x.time);const schedule=times.length?`開始 ${times.map(esc).join('・')}（各 ${s.duration}分）`:hasTmcScheduler(s)?'開始時刻はプラン作成時に公式サイトから取得':'この日の開始時刻は未登録';const url=s.officialUrl||s.sourceUrl;return `<article class="sheet-event"><strong>${esc(s.title)}</strong><div class="sub">${esc(s.venue)}<br>${esc(schedule)}</div>${url?`<a class="map" href="${esc(url)}" target="_blank" rel="noopener">公式ページを開く ↗</a>`:''}</article>`}).join(''):'<p class="hint">この日に開催期間中の公演は登録されていません。</p>';
+ $('#daySheet').showModal();
+}
+$('#closeDaySheet').onclick=()=>$('#daySheet').close();
+$('#daySheet').addEventListener('click',e=>{if(e.target===$('#daySheet'))$('#daySheet').close()});
+$('#planFromDay').onclick=()=>{$('#daySheet').close();document.querySelector('[data-tab="plan"]').click()};
 $('#monthPrev').onclick=()=>{viewMonth=new Date(viewMonth.getFullYear(),viewMonth.getMonth()-1,1);renderCalendar()};
 $('#monthNext').onclick=()=>{viewMonth=new Date(viewMonth.getFullYear(),viewMonth.getMonth()+1,1);renderCalendar()};
 $('#planDate').onchange=()=>renderCalendar();
