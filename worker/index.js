@@ -174,14 +174,16 @@ function extractEvent(url, html, text) {
   const ogTitle=html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)/i)?.[1]||"";
   const pageTitle=html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"";
   const title = cleanTitle(htmlToText(h1))||cleanTitle(htmlToText(ogTitle))||cleanTitle(htmlToText(pageTitle));
-  const range = text.match(/(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?[^\n~〜～－-]{0,8}[~〜～－-]\s*(?:(20\d{2})\s*[./年]\s*)?(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/);
+  const isScrapPage = ["realdgame.jp", "mysterycircus.jp"].includes(url.hostname);
+  const period = text.match(/(?:公演期間|開催期間|開催日程)[\s\S]{0,180}/)?.[0] || "";
+  const rangePattern = /(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?[^\n~〜～－-]{0,8}[~〜～－-]\s*(?:(20\d{2})\s*[./年]\s*)?(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/;
+  const range = period.match(rangePattern) || (!isScrapPage ? text.match(rangePattern) : null);
   let from, to='';
   if(range){
     from=`${range[1]}-${String(+range[2]).padStart(2,'0')}-${String(+range[3]).padStart(2,'0')}`;
     to=`${range[4]||range[1]}-${String(+range[5]).padStart(2,'0')}-${String(+range[6]).padStart(2,'0')}`;
     if(to<from)throw new Error('開催期間を正しく読み取れませんでした。');
   }else{
-    const period=text.match(/(?:公演期間|開催期間|開催日程)[\s\S]{0,160}/)?.[0]||'';
     const start=period.match(/(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/);
     if(!start)throw new Error('開催開始日をページから読み取れませんでした。');
     from=`${start[1]}-${String(+start[2]).padStart(2,'0')}-${String(+start[3]).padStart(2,'0')}`;
