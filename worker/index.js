@@ -44,7 +44,7 @@ export default {
           ({ html, response } = await fetchPage(sourceUrl));
         }
       }
-      if (url.hostname === "realdgame.jp") {
+      if (url.hostname === "realdgame.jp" && !isShopEventPage(url)) {
         const special = findMysteryCircusPage(html, url);
         if (special) {
           sourceUrl = special;
@@ -146,10 +146,15 @@ function json(data, status, cors) {
 }
 
 function allowedPath(url) {
-  if (url.hostname === "tumbleweed.jp" || url.hostname === "realdgame.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname);
+  if (url.hostname === "tumbleweed.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname);
+  if (url.hostname === "realdgame.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname) || isShopEventPage(url);
   if (url.hostname === "escape.id") return /^\/[a-z0-9-]+\/e-[a-z0-9-]+\/?$/i.test(url.pathname);
   if (url.hostname === "mysterycircus.jp") return /^\/s\/[a-z0-9_-]+\/?$/i.test(url.pathname);
   return /^\/[a-z0-9_-]+\/?$/i.test(url.pathname);
+}
+
+function isShopEventPage(url) {
+  return url.hostname === "realdgame.jp" && /^\/shop\/[a-z0-9-]+\/events\/[a-z0-9_-]+\/?$/i.test(url.pathname);
 }
 
 function htmlToText(html) {
@@ -194,10 +199,13 @@ function extractEvent(url, html, text) {
   if (durationMatch) duration = +(durationMatch[2] || durationMatch[1]);
 
   let rules=[];
-  try{rules=parseRules(scheduleSection(text,url.hostname))}catch(_){/* Some official event pages omit their session timetable. */}
-  if (!rules.length && !["realdgame.jp","mysterycircus.jp"].includes(url.hostname)) throw new Error("曜日ごとの開始時刻を読み取れませんでした。");
+  const tmcDynamicSchedule = url.hostname === "mysterycircus.jp" || (url.hostname === "realdgame.jp" && !isShopEventPage(url));
+  try{rules=parseRules(scheduleSection(text,url))}catch(_){/* Some official event pages omit their session timetable. */}
+  if (!rules.length && !tmcDynamicSchedule) throw new Error("曜日ごとの開始時刻を読み取れませんでした。");
 
-  const venue = ["realdgame.jp","mysterycircus.jp"].includes(url.hostname)
+  const venue = isShopEventPage(url)
+    ? (text.match(/リアル脱出ゲーム[^\n]{0,24}店/)?.[0] || "リアル脱出ゲーム")
+    : ["realdgame.jp","mysterycircus.jp"].includes(url.hostname)
     ? (text.match(/開催場所\s*\n+([^\n]+)/)?.[1]?.trim() || text.match(/東京ミステリーサーカス\s*4F/)?.[0] || "")
     : url.hostname === "tumbleweed.jp"
       ? (text.match(/スイッチ下北沢|タンブルウィード[^\n]{0,12}/)?.[0] || "")
@@ -219,12 +227,13 @@ function cleanTitle(value) {
   return value.replace(/^〖公式〗/,"").replace(/^リアル脱出ゲーム(?:×マジック)?[『「]/,"").replace(/[』」].*$/,'').replace(/\s*\|\s*(Tumbleweed|RIDDLER).*$/i, "").replace(/\s+/g, " ").trim();
 }
 
-function scheduleSection(text, host) {
-  if(["realdgame.jp","mysterycircus.jp"].includes(host))throw new Error("公演ページに開始時刻がありません。");
-  const start = host === "tumbleweed.jp" ? text.search(/SCHEDULE|開催日程/i) : text.search(/スケジュール/);
+function scheduleSection(text, url) {
+  const host = url.hostname;
+  if(host === "mysterycircus.jp" || (host === "realdgame.jp" && !isShopEventPage(url)))throw new Error("公演ページに開始時刻がありません。");
+  const start = host === "tumbleweed.jp" ? text.search(/SCHEDULE|開催日程/i) : isShopEventPage(url) ? text.search(/開催期間/) : text.search(/スケジュール/);
   if (start < 0) throw new Error("公演スケジュール欄が見つかりませんでした。");
   const tail = text.slice(start);
-  const end = tail.search(host === "tumbleweed.jp" ? /TICKET|チケット情報/i : /公演概要|アクセス/);
+  const end = host === "tumbleweed.jp" ? tail.search(/TICKET|チケット情報/i) : isShopEventPage(url) ? tail.search(/よくある質問/) : tail.search(/公演概要|アクセス/);
   return tail.slice(0, end > 0 ? end : 5000);
 }
 
@@ -250,6 +259,10 @@ function parseRules(section) {
     const times = [...section.slice(item.at + item.len, end).matchAll(/(?:[01]?\d|2[0-3]):[0-5]\d/g)].map(x => x[0]);
     if (times.length) rules.push({ days: item.days, holidays: item.holiday, times: [...new Set(times)] });
   }
+  for (const match of section.matchAll(/(\d{1,2})月(\d{1,2})日(?:\s*[（(][日月火水木金土][）)])?\s*[：:]\s*([^\n]+)/g)) {
+    const times = [...new Set([...match[3].matchAll(/(?:[01]?\d|2[0-3]):[0-5]\d/g)].map(item => item[0]))];
+    if (times.length) rules.push({ month: +match[1], day: +match[2], times });
+  }
   return rules;
 }
 
@@ -273,11 +286,13 @@ function expandSessions(from, to, rules, holidays) {
   for (let date = from; date <= end; date = addDay(date)) {
     const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
     const isHoliday = holidays.has(date);
-    const holidayRules = rules.filter(rule => rule.holidays);
+    const dateOverride = rules.find(rule => rule.month === +date.slice(5, 7) && rule.day === +date.slice(8, 10));
+    const weeklyRules = rules.filter(rule => rule.days);
+    const holidayRules = weeklyRules.filter(rule => rule.holidays);
     const applicable = isHoliday && holidayRules.length
       ? holidayRules
-      : rules.filter(rule => rule.days.includes(weekday));
-    const times = [...new Set(applicable.flatMap(rule => rule.times))];
+      : weeklyRules.filter(rule => rule.days.includes(weekday));
+    const times = dateOverride ? dateOverride.times : [...new Set(applicable.flatMap(rule => rule.times))];
     for (const time of times) sessions.push({ date, time });
   }
   return sessions;
