@@ -99,7 +99,7 @@ async function fetchScrapSessions(sourceUrl, date, productId) {
     key: "false",
     filter: "false",
     product_id: String(productId),
-  });
+  }).toString();
   const response = await fetch(ticketUrl, {
     headers: {
       "User-Agent": "NazoPlanner/1.0 (+event schedule lookup)",
