@@ -44,7 +44,7 @@ export default {
           ({ html, response } = await fetchPage(sourceUrl));
         }
       }
-      if (url.hostname === "realdgame.jp" && !isShopEventPage(url)) {
+      if (url.hostname === "realdgame.jp" && !isShopEventPage(url) && !isSpecialSitePage(url)) {
         const special = findMysteryCircusPage(html, url);
         if (special) {
           sourceUrl = special;
@@ -54,7 +54,7 @@ export default {
       if (!response.ok) return json({ error: `公演ページを取得できませんでした（HTTP ${response.status}）。` }, 502, cors);
       const text = htmlToText(html);
       const event = extractEvent(sourceUrl, html, text);
-      if (sourceUrl.hostname === "mysterycircus.jp") event.scheduleProvider = "tmc-ticket";
+      if (sourceUrl.hostname === "mysterycircus.jp" || (isSpecialSitePage(sourceUrl) && /^\d+$/.test(event.productId || ""))) event.scheduleProvider = "tmc-ticket";
       event.sourceUrl = url.toString();
       if (sourceUrl.toString() !== url.toString()) event.detailsUrl = sourceUrl.toString();
       const holidaySet = await loadHolidays();
@@ -147,7 +147,7 @@ function json(data, status, cors) {
 
 function allowedPath(url) {
   if (url.hostname === "tumbleweed.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname);
-  if (url.hostname === "realdgame.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname) || isShopEventPage(url);
+  if (url.hostname === "realdgame.jp") return /^\/event\/[a-z0-9-]+\/?$/i.test(url.pathname) || isShopEventPage(url) || isSpecialSitePage(url);
   if (url.hostname === "escape.id") return /^\/[a-z0-9-]+\/e-[a-z0-9-]+\/?$/i.test(url.pathname);
   if (url.hostname === "mysterycircus.jp") return /^\/s\/[a-z0-9_-]+\/?$/i.test(url.pathname);
   return /^\/[a-z0-9_-]+\/?$/i.test(url.pathname);
@@ -155,6 +155,10 @@ function allowedPath(url) {
 
 function isShopEventPage(url) {
   return url.hostname === "realdgame.jp" && /^\/shop\/[a-z0-9-]+\/events\/[a-z0-9_-]+\/?$/i.test(url.pathname);
+}
+
+function isSpecialSitePage(url) {
+  return url.hostname === "realdgame.jp" && /^\/s\/[a-z0-9_-]+\/?$/i.test(url.pathname);
 }
 
 function htmlToText(html) {
@@ -182,6 +186,10 @@ function extractEvent(url, html, text) {
     ? cleanShopEventTitle(htmlToText(pageTitle) || htmlToText(ogTitle) || htmlToText(h1))
     : cleanTitle(htmlToText(h1))||cleanTitle(htmlToText(ogTitle))||cleanTitle(htmlToText(pageTitle));
   const isScrapPage = ["realdgame.jp", "mysterycircus.jp"].includes(url.hostname);
+  const specialSite = isSpecialSitePage(url);
+  const ticketHeadings = specialSite ? [...text.matchAll(/(?:^|\n)チケット購入(?:\n|$)/g)] : [];
+  const ticketHeading = ticketHeadings[ticketHeadings.length - 1];
+  const ticketSection = specialSite ? text.slice(ticketHeading?.index ?? text.lastIndexOf("チケット購入")) : "";
   const periodLabels = [...text.matchAll(/(?:公演期間|開催期間|開催日程)/g)];
   const periodLabel = isShopEventPage(url)
     ? periodLabels[periodLabels.length - 1]
@@ -195,7 +203,8 @@ function extractEvent(url, html, text) {
     to=`${range[4]||range[1]}-${String(+range[5]).padStart(2,'0')}-${String(+range[6]).padStart(2,'0')}`;
     if(to<from)throw new Error('開催期間を正しく読み取れませんでした。');
   }else{
-    const start=period.match(/(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/);
+    const start=(specialSite ? ticketSection.match(/(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?(?:\s*[（(][^）)]+[）)])?\s*[~〜～]/) : null)
+      || period.match(/(20\d{2})\s*[./年]\s*(\d{1,2})\s*[./月]\s*(\d{1,2})\s*日?/);
     if(!start)throw new Error('開催開始日をページから読み取れませんでした。');
     from=`${start[1]}-${String(+start[2]).padStart(2,'0')}-${String(+start[3]).padStart(2,'0')}`;
   }
@@ -211,6 +220,8 @@ function extractEvent(url, html, text) {
 
   const venue = isShopEventPage(url)
     ? (text.match(/リアル脱出ゲーム[^\n]{0,24}店/)?.[0] || "リアル脱出ゲーム")
+    : specialSite
+    ? (ticketSection.match(/リアル脱出ゲーム[^\n]{0,24}店/)?.[0]?.trim() || "")
     : ["realdgame.jp","mysterycircus.jp"].includes(url.hostname)
     ? (text.match(/開催場所\s*\n+([^\n]+)/)?.[1]?.trim() || text.match(/東京ミステリーサーカス\s*4F/)?.[0] || "")
     : url.hostname === "tumbleweed.jp"
