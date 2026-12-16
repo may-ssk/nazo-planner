@@ -178,7 +178,9 @@ function extractEvent(url, html, text) {
   const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||"";
   const ogTitle=html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)/i)?.[1]||"";
   const pageTitle=html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"";
-  const title = cleanTitle(htmlToText(h1))||cleanTitle(htmlToText(ogTitle))||cleanTitle(htmlToText(pageTitle));
+  const title = isShopEventPage(url)
+    ? cleanShopEventTitle(htmlToText(pageTitle) || htmlToText(ogTitle) || htmlToText(h1))
+    : cleanTitle(htmlToText(h1))||cleanTitle(htmlToText(ogTitle))||cleanTitle(htmlToText(pageTitle));
   const isScrapPage = ["realdgame.jp", "mysterycircus.jp"].includes(url.hostname);
   const periodLabels = [...text.matchAll(/(?:公演期間|開催期間|開催日程)/g)];
   const periodLabel = isShopEventPage(url)
@@ -229,6 +231,10 @@ function extractEvent(url, html, text) {
 
 function cleanTitle(value) {
   return value.replace(/^〖公式〗/,"").replace(/^リアル脱出ゲーム(?:×マジック)?[『「]/,"").replace(/[』」].*$/,'').replace(/\s*\|\s*(Tumbleweed|RIDDLER).*$/i, "").replace(/\s+/g, " ").trim();
+}
+
+function cleanShopEventTitle(value) {
+  return value.split(/\s*[|｜]\s*/)[0].trim().replace(/^〖([^〗]+)〗/, "【$1】").replace(/\s+/g, " ");
 }
 
 function scheduleSection(text, url) {
